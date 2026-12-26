@@ -69,7 +69,9 @@ async function handleSend() {
     await messageList.value?.scrollToBottom();
 
     try {
-        const response = await sendChatMessage(text);
+        const response = await sendChatMessage(
+            messages.value.filter((message) => message.id !== initialMessage.id),
+        );
 
         messages.value.push({
             id: Date.now() + 1,

@@ -15,8 +15,12 @@ import (
 )
 
 type ChatRequest struct {
-	// Message is the customer's chat text sent by the frontend.
-	Message string `json:"message" binding:"required"`
+	Messages []chatMessage `json:"messages" binding:"required,min=1,dive"`
+}
+
+type chatMessage struct {
+	Role string `json:"role" binding:"required,oneof=user assistant"`
+	Text string `json:"text" binding:"required"`
 }
 
 // geminiRequest represents the request body expected by the Gemini API.
@@ -104,9 +108,16 @@ func chatHandler(c *gin.Context) {
 	var req ChatRequest
 
 	// Validate and decode the JSON request before contacting the external API.
-	if err := c.ShouldBindJSON(&req); err != nil || req.Message == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Please provide a valid message in the request body."})
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Please provide valid conversation messages in the request body."})
 		return
+	}
+
+	for _, message := range req.Messages {
+		if message.Text == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "Conversation messages cannot be empty."})
+			return
+		}
 	}
 
 	// Read credentials and model selection at request time so environment changes are visible.
@@ -119,7 +130,17 @@ func chatHandler(c *gin.Context) {
 		return
 	}
 
-	// Include a system instruction and the user's message in Gemini's conversation payload.
+	// Include the system instruction and full conversation history in Gemini's payload.
+	contents := make([]geminiContent, 0, len(req.Messages))
+	for _, message := range req.Messages {
+		contents = append(contents, geminiContent{
+			Role: message.Role,
+			Parts: []geminiPart{
+				{Text: message.Text},
+			},
+		})
+	}
+
 	payload := geminiRequest{
 		SystemInstruction: &geminiContent{
 			Role: "system",
@@ -127,14 +148,7 @@ func chatHandler(c *gin.Context) {
 				{Text: "You are OrderDesk AI, a concise and helpful e-commerce support assistant."},
 			},
 		},
-		Contents: []geminiContent{
-			{
-				Role: "user",
-				Parts: []geminiPart{
-					{Text: req.Message},
-				},
-			},
-		},
+		Contents: contents,
 	}
 
 	// Serialize the strongly typed payload into the JSON format required by HTTP.
