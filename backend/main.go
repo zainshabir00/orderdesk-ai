@@ -60,13 +60,25 @@ func main() {
 		log.Fatal("GEMINI_API_KEY is not set in the environment variables")
 	}
 
+	db, err := openDatabase()
+	if err != nil {
+		log.Fatalf("MySQL connection failed: %v", err)
+	}
+	defer db.Close()
+	log.Println("Connected to MySQL")
+
 	// Gin provides the HTTP router, while corsMiddleware permits browser requests from the frontend.
 	router := gin.Default()
 	router.Use(corsMiddleware())
 
 	// Report service availability without requiring external dependencies.
 	router.GET("/health", func(c *gin.Context) {
-		c.JSON(200, gin.H{"status": "ok"})
+		if err := db.PingContext(c.Request.Context()); err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "degraded", "database": "disconnected"})
+			return
+		}
+
+		c.JSON(http.StatusOK, gin.H{"status": "ok", "database": "connected"})
 	})
 
 	// Route chat messages to the handler that communicates with Gemini.
